@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Node ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      - name: Smoke test init
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          node dist/bin.js --cwd "$tmp" init --developer ci
+          node dist/bin.js --cwd "$tmp" task create "CI smoke task" --body "The smoke test created a task."
+          node dist/bin.js --cwd "$tmp" task start ARB-001
+          node dist/bin.js --cwd "$tmp" memory add "Recorded from CI."
+          node dist/bin.js --cwd "$tmp" context | grep -q "CI smoke task"
+          node dist/bin.js --cwd "$tmp" status | grep -q "ARB-001"
+          test -f "$tmp/.arbor/spec/guidelines.md"
+          test -f "$tmp/.cursor/rules/arbor.mdc"
+          test -f "$tmp/AGENTS.md"
+          test -f "$tmp/CLAUDE.md"
+          test -f "$tmp/.github/copilot-instructions.md"
